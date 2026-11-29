@@ -78,13 +78,25 @@ _cache: dict[tuple[int, bool, int], Mesh] = {}
 _cache_bytes = 0
 
 
+#: What else is kept for the model as it stands, each dropped with the meshes (on_change): since 0.13.0 the clash
+#: tree (clashing.py).
+_on_change: list = []
+
+
+def on_change(forget) -> None:
+    """Call `forget` whenever the session's model may have changed, as the kept meshes are forgotten."""
+    _on_change.append(forget)
+
+
 def changed() -> None:
-    """The session's model may have changed: forget every kept mesh."""
+    """The session's model may have changed: forget every kept mesh, and whatever else is kept for it (on_change)."""
     global _generation, _cache_bytes
     _generation += 1
     _cache.clear()
     _closures.clear()
     _cache_bytes = 0
+    for forget in _on_change:
+        forget()
 
 
 def generation() -> int:

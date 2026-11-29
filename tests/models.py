@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ifcopenshell
 import ifcopenshell.api
+import ifcopenshell.util.placement
 import numpy as np
 
 
@@ -393,3 +394,71 @@ def rooms_and_area_outlines(schema: str = "IFC4") -> ifcopenshell.file:
     if schema != "IFC2X3":
         spaces["LEVEL GFA"].PredefinedType = "GFA"
     return f
+
+
+#: a_basement(): in metres. Each wall is 12 m long, 3 m high and 0.2 m thick, from its placement along x; each has
+#: `doors` openings 0.9 m wide, each holding a door 0.8 m wide (clear of the jambs, so no touching ends); a column
+#: 0.3 m square stands clear beyond each wall's far end. POST pierces the checked wall's near end.
+BASEMENT = {"wall": (12.0, 3.0, 0.2), "opening": (0.9, 2.1), "door": (0.8, 2.0, 0.05), "column": 0.3, "spacing": (14.0, 3.0)}
+
+
+def a_basement(walls: int = 6, doors: int = 2, schema: str = "IFC4") -> tuple[ifcopenshell.file, ifcopenshell.entity_instance]:
+    """One storey "Basement" holding `walls` walls in rows, each with `doors` doors in openings and a column, and a
+    post through the middle wall's near end: (the model, the middle wall). Large storeys are what ifc_clash meshes
+    whole (clashing.py)."""
+    run = ifcopenshell.api.run
+    f = run("project.create_file", version=schema)
+    if schema == "IFC2X3":
+        _owner(f)
+    project = run("root.create_entity", f, ifc_class="IfcProject", name="Basement")
+    run("unit.assign_unit", f, units=[run("unit.add_si_unit", f, unit_type="LENGTHUNIT")])
+    model3d = run("context.add_context", f, context_type="Model")
+    body = run("context.add_context", f, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=model3d)
+    site = run("root.create_entity", f, ifc_class="IfcSite", name="Site")
+    bldg = run("root.create_entity", f, ifc_class="IfcBuilding", name="Building")
+    storey = run("root.create_entity", f, ifc_class="IfcBuildingStorey", name="Basement")
+    storey.Elevation = 0.0
+    run("aggregate.assign_object", f, relating_object=project, products=[site])
+    run("aggregate.assign_object", f, relating_object=site, products=[bldg])
+    run("aggregate.assign_object", f, relating_object=bldg, products=[storey])
+    for p in (site, bldg, storey):
+        _place(f, p)
+    length, height, thick = BASEMENT["wall"]
+    width, high = BASEMENT["opening"]
+    door_w, door_h, door_t = BASEMENT["door"]
+    side = BASEMENT["column"]
+    dx, dy = BASEMENT["spacing"]
+    per_row = max(1, int(walls**0.5))
+
+    def column(name, x, y):
+        c = run("root.create_entity", f, ifc_class="IfcColumn", name=name)
+        profile = f.createIfcRectangleProfileDef("AREA", None, None, side, side)
+        run("geometry.assign_representation", f, product=c, representation=run("geometry.add_profile_representation", f, context=body, profile=profile, depth=height))
+        _place(f, c, x=x, y=y)
+        run("spatial.assign_container", f, relating_structure=storey, products=[c])
+        return c
+
+    made = []
+    for i in range(walls):
+        x, y = (i % per_row) * dx, (i // per_row) * dy
+        wall = run("root.create_entity", f, ifc_class="IfcWall", name=f"Wall {i:03d}")
+        run("geometry.assign_representation", f, product=wall, representation=run("geometry.add_wall_representation", f, context=body, length=length, height=height, thickness=thick))
+        _place(f, wall, x=x, y=y)
+        run("spatial.assign_container", f, relating_structure=storey, products=[wall])
+        for j in range(doors):
+            at = x + 1.0 + j * (length - 2.0) / max(doors, 1)
+            opening = run("root.create_entity", f, ifc_class="IfcOpeningElement", name=f"Opening {i:03d}.{j}")
+            run("geometry.assign_representation", f, product=opening, representation=run("geometry.add_wall_representation", f, context=body, length=width, height=high, thickness=2 * thick))
+            _place(f, opening, x=at, y=y - thick / 2)
+            run("feature.add_feature", f, feature=opening, element=wall)
+            door = run("root.create_entity", f, ifc_class="IfcDoor", name=f"Door {i:03d}.{j}")
+            run("geometry.assign_representation", f, product=door, representation=run("geometry.add_wall_representation", f, context=body, length=door_w, height=door_h, thickness=door_t))
+            _place(f, door, x=at + (width - door_w) / 2, y=y + (thick - door_t) / 2)
+            run("feature.add_filling", f, opening=opening, element=door)
+            run("spatial.assign_container", f, relating_structure=storey, products=[door])
+        column(f"Column {i:03d}", x + length + 1.0, y + thick / 2)
+        made.append(wall)
+    middle = made[len(made) // 2]
+    m = ifcopenshell.util.placement.get_local_placement(middle.ObjectPlacement)
+    column("Post", float(m[0][3]) + side / 2, float(m[1][3]) + thick / 2)
+    return f, middle

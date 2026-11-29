@@ -38,12 +38,14 @@ A large building model read through flo2 (2026-10-23) showed five problems. A ch
 | `ifc_select` "IfcWall" | over 100,000 characters | sorted, a page at a time, with `counts`; the tool text says `location = "<storey>"` selects by storey |
 | `ifc_info` on a room | no storey (a room is part of its storey, not contained in it) | adds `storey`, found through containment or aggregation, with the path; since 0.8.1, `referenced_into`, the other storeys an element spanning storeys is referenced into |
 | `ifc_validate` | over 100 s, one call | checks as much as one call allows (30 s), says `complete` and `next_start`; the schema's rules run in a forked child that is stopped at the call's time; since 0.12.0 each issue names its element and attribute, and `scope: "edits"` checks only what the session's edits touched (below, "Checking what the edits touched") |
+| `ifc_clash` | past the gateway's 60 s on a large storey, which ended the session (measured on one core of the test machine ajs77, 2026-11-29: a synthetic storey of 16,000 elements gave no reply in 60 s) | since 0.13.0, IfcOpenShell's own clash check within one call (30 s), the checked element's nearest neighbours first; `complete: false` says how many of the scope were `checked`, and the same call goes on from the shapes it kept (below, "ifc_clash within one call's time") |
 | (none) | no way to say how high the roof is | `ifc_extent`: bounding boxes from the geometry, in the model's unit, metres, and feet and inches |
 | (none) | replies said lengths were "usually metres"; until 0.9.0 a U-factor came back as a bare number | `ifc_units` (since 0.9.0 EVERY unit the model declares: SI, conversion-based, derived and its currency), `units` in every reply that carries a length, area or volume (since 0.9.0 also the other units declared, and that a measure with none has no unit), and in `ifc_info`, since 0.9.0, each measured property's measure type and unit (`property_units`) |
 
 `src/flo2_ifc/server.py` reads every tool ifcmcp's own server defines, takes its one session, and serves them on its
-own server, with seven of them replaced by the readers in `src/flo2_ifc/reading.py`. Each replacement keeps its name
-and only ADDS optional arguments.
+own server, with seven of them replaced by the readers in `src/flo2_ifc/reading.py`, and since 0.13.0 `ifc_clash` served
+in its own place by `src/flo2_ifc/clashing.py`. Each replacement keeps its name and only ADDS optional arguments
+(`ifc_clash` adds none).
 
 These readers are flo2-ifc's, not ifcmcp's. The ones ifcmcp itself would want (paging, the storey of a room, units, a
 timed validation, extent) can be offered to IfcOpenShell as their own changes; that is a separate decision.
@@ -53,6 +55,35 @@ The limits are set by the environment: `FLO2_IFC_PAGE_CHARS` (20,000 characters 
 (`hybrid-cgal-simple-opencascade`: a large model's doors took 86 s with IfcOpenShell's default library and 1.8 s
 with this one) and `FLO2_IFC_GEOMETRY_BATCH` (250 elements per geometry iterator: one iterator over a whole large
 model peaked at 1.18 GB, over flo2's 1 GiB cap; batches of 250 peak at 390 MB).
+
+### ifc_clash within one call's time (since 0.13.0)
+
+ifcmcp's `ifc_clash` (ifcquery's `clash`) makes the shape of every element in its scope, the checked element's storey
+by default, in one go, and only then asks IfcOpenShell's clash tree. It had no time limit, so its time grew with the
+storey, and on flo2.io a call past 60 s ends the whole session, unsaved edits with it (flo2-ifc's design,
+`fact:root-cause-ifc-clash-has-no-time-limit-so-the-gateway-ends-the-session-2026-11-29`). Measured on one core of
+the test machine ajs77 (flo2.io's droplet is slower; flo2 runs the helper with `--cpus 1`):
+
+| Storey (one element checked against it) | Elements | ifcquery's clash | Of it, making the shapes | The tree's query |
+|---|---|---|---|---|
+| synthetic, 2,000 walls with six doors each, as `tests/models.a_basement` makes them | 16,000 | no reply in 60 s | 60.2 s | n/a |
+| IfcOpenShell's public great court roof | 5,178 | 14.8 s | 12.1 s | under 0.01 s |
+| a public Revit parking garage, against the whole model (`scope: "all"`) | 1,251 | 14.5 s | 11.5 s | under 0.01 s |
+| the same garage's ground level | 320 | 3.6 s | 2.9 s | under 0.01 s |
+
+`src/flo2_ifc/clashing.py` serves it with the same scope, tree, query and reply as ifcquery's, and the time discipline
+of flo2-ifc's readers: the shapes are made `FLO2_IFC_GEOMETRY_BATCH` at a time on one thread, the checked element
+first and then a batch at a time nearest first (by where each is placed), until `FLO2_IFC_SECONDS`. A reply that ran
+out says `complete: false`, how many of the scope were `checked`, and that calling again with the same arguments
+goes on: the tree is kept for the session until the model changes (any edit, shape or reload). Its `pass` is true only
+when complete; partial, it is false if a clash was already found, and null otherwise. Complete, the clashes are
+ifcquery's own (`tests/test_clash_in_time.py` compares them).
+
+The geometry library is IfcOpenShell's default, as ifcquery's clash uses, unless `FLO2_IFC_CLASH_GEOMETRY_LIBRARY`
+names another. `hybrid-cgal-simple-opencascade` made the same shapes 4.7 times faster on the garage's ground level and
+7.4 times faster on the court roof, but on the court roof two of one beam's nine clashes were not the default
+library's (beams touching at nodes within the tolerance), and which is right was not established; so it is a setting,
+not the default.
 
 ## Measures and drawings (since 0.3.0)
 
@@ -769,6 +800,11 @@ uv venv -p 3.12 && uv pip install '.[test]'
   through the upper, contained in the lower and referenced into the upper (`models.through_two_storeys()`): the
   upper storey's plan and section cut the wall, its plan leaves out the wall's door on the lower storey, `ifc_tree`
   lists the wall under both storeys, and `ifc_info` names the storey it is referenced into.
+- `tests/test_clash_in_time.py` (since 0.13.0): `ifc_clash` through the server on a synthetic basement
+  (`models.a_basement()`) at a time limit of zero says it is partial and how far it got, goes on with every call
+  and ends with exactly ifcquery's own clashes, reports a clash found before time ran out with `pass: false`, starts
+  again after an edit, and in time answers as ifcquery does in one call. All but the refusal guard failed on 0.13.0's
+  eec23bf.
 - `tests/test_clash_touching.py` (since 0.8.1) holds a known false result of IfcOpenShell 0.9.0's clash check as a
   strict expected failure: a rail flush between the two jambs of an opening reported piercing the wall, on 15 of 36
   turns of a model in feet. The fix is IfcOpenShell's; the release that carries it turns this test red.

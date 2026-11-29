@@ -31,7 +31,8 @@ ifc_units and ifc_info say every unit (``RENAMED``, ``REDESCRIBED``). Their
 schemas are not 0.3.1's any more; instead every argument 0.3.1 took is still
 taken, under its own name or as an alias of its new one, with the same type
 accepted and the same arguments required. Since 0.12.0 ``ifc_validate`` also takes ``scope`` (``EXTENDED``), with the
-same rule.
+same rule. Since 0.13.0 ``ifc_clash`` keeps to one call's time and goes on from what it made (clashing.py), served in
+ifcmcp's own place with ifcmcp's arguments, and its description says so (``REDESCRIBED``).
 """
 
 from __future__ import annotations
@@ -59,8 +60,8 @@ RENAMED = ["ifc_select", "ifc_info", "ifc_relations", "ifc_extent", "ifc_footpri
 #: session's edits touched). Every argument they took is still taken, as for RENAMED.
 EXTENDED = ["ifc_validate"]
 #: Since 0.9.0: tools whose descriptions changed: those renamed, and the three that say every unit; since 0.12.0 those
-#: extended.
-REDESCRIBED = [*RENAMED, *EXTENDED, "ifc_summary", "ifc_units"]
+#: extended; since 0.13.0 ifc_clash, which says it keeps to one call's time.
+REDESCRIBED = [*RENAMED, *EXTENDED, "ifc_summary", "ifc_units", "ifc_clash"]
 
 #: Calls that fail, each keyed as tools-0.3.1.json keys its error. The first
 #: group runs with no model open, the second after ifc_new.

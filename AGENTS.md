@@ -25,7 +25,8 @@ It holds the exact set flo2.io installs to run IfcOpenShell's ifcmcp:
 
 Its one piece of server code is a thin layer: `flo2_ifc.server.build_server` serves every tool ifcmcp's own server
 defines on flo2-ifc's own `MCPServer` (MCP Python SDK 2.x), then replaces seven of them (`ifc_summary`, `ifc_tree`, `ifc_select`, `ifc_info`, `ifc_relations`, `ifc_validate`,
-`ifc_quantify`) with readers that page, filter, keep to one call's time and name the model's units, and adds eighteen
+`ifc_quantify`) with readers that page, filter, keep to one call's time and name the model's units, serves `ifc_clash`
+in its own place within one call's time (`clashing.py`, since 0.13.0), and adds eighteen
 (`ifc_extent`, `ifc_units`; since 0.3.0 the measures `ifc_footprint`, `ifc_volume`, `ifc_distance` and the drawing
 `ifc_draw`; since 0.5.0 the checks `ifc_check_ids`, `ifc_write_ids` and `ifc_check_rules`; since 0.6.0 the building
 steps `ifc_add_wall`, `ifc_add_slab`, `ifc_add_roof` and `ifc_add_space`; since 0.9.0 `ifc_add_unit`; since 0.10.0

@@ -2,7 +2,8 @@
 
 The tools are IfcOpenShell's ifcmcp, from the ifcopenshell-mcp release
 pyproject.toml pins, served by flo2-ifc's own server on the MCP Python SDK 2.x,
-with flo2-ifc's readers for a whole building in front of seven of them and
+with flo2-ifc's readers for a whole building in front of seven of them (and
+since 0.13.0 ifc_clash within one call's time, clashing.py) and
 eighteen tools added (server.py, reading.py, geometry.py, drawing.py; since 0.5.0
 the IDS check and writer, checking.py, and buildingSMART's rules, rules.py;
 since 0.6.0 the building steps, building.py; since 0.10.0 what changed between

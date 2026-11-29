@@ -52,6 +52,19 @@ removed: a minor release. flo2 re-pins to take it.
   test draws the house's whole set through the server (and in the image, whose cairo writes the PDF); the tool list
   takes `ifc_plan_set` as new. All failed on 0.12.1 (e72812b).
 
+**`ifc_clash` keeps to one call's time** (`src/flo2_ifc/clashing.py`). Root-caused 2026-11-29 in flo2-ifc's design
+(`fact:root-cause-ifc-clash-has-no-time-limit-so-the-gateway-ends-the-session-2026-11-29`, from
+`fact:ifc-clash-meshes-the-whole-storey-with-the-slow-geometry-library-and-no-time-budget-2026-10-26`): ifcmcp's
+`ifc_clash` was served unwrapped, the one tool that makes shapes with no time limit, so on a large storey it ran past
+flo2.io's 60 s and the session was ended. Measured on one core of the test machine ajs77, a synthetic storey of 16,000
+elements gave no reply through flo2-ifc's server in 60 s. It is now served in ifcmcp's own place, with ifcmcp's
+arguments: IfcOpenShell's own scope, tree, query and reply, its shapes made a batch at a time, the checked element
+and then its nearest neighbours first, until `FLO2_IFC_SECONDS`; `complete` and `checked` say how far it got, and
+calling again goes on from the tree it kept (dropped on any edit). Its description says so (the tool list takes it
+as redescribed); no argument is added. The geometry library stays IfcOpenShell's default
+(`FLO2_IFC_CLASH_GEOMETRY_LIBRARY`): the faster one changed two of nine clashes on a public model. README.md,
+"ifc_clash within one call's time". Tests: `tests/test_clash_in_time.py`, five of six seen failing on eec23bf.
+
 A refusal names the form to copy. A chat on flo2.io guessed ifc_select's selector syntax and tool argument names and
 was refused again and again over 2026-11-02 to 11-05 (flo2-ifc's design 1510fc3728665dbf,
 `fact:a-chat-guessed-ifc-select-and-tool-argument-syntax-and-was-refused-repeatedly-2026-11-05`). Root-caused in
