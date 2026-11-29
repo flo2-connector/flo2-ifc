@@ -17,6 +17,9 @@ call (reading.py says why):
 - ``ifc_summary`` and ``ifc_quantify`` also say the model's units;
 - ``ifc_validate`` checks as much as one call's time allows and says where to
   go on from;
+- ``ifc_clash`` (since 0.13.0) checks within one call's time, nearest first,
+  and goes on from what it made (clashing.py), served in ifcmcp's own place in
+  the list with ifcmcp's arguments;
 
 and tools are added: ``ifc_extent`` (how far elements reach, from their
 geometry, and how high above a datum) and ``ifc_units`` (the units the model
@@ -84,7 +87,7 @@ import functools
 import inspect
 from typing import Any
 
-from flo2_ifc import bcf_writing, building, checking, diffing, drawing, edits, geometry, plan_set, reading, refusals, rules
+from flo2_ifc import bcf_writing, building, checking, clashing, diffing, drawing, edits, geometry, plan_set, reading, refusals, rules
 
 #: The tools this module replaces or adds, by name.
 REPLACED = ("ifc_summary", "ifc_tree", "ifc_select", "ifc_info", "ifc_relations", "ifc_validate", "ifc_quantify")
@@ -274,6 +277,27 @@ def _session_of(recorded: _Recorder) -> Any:
     return session
 
 
+#: What flo2-ifc's ifc_clash adds to ifcmcp's description of it (clashing.py).
+CLASH_IN_TIME = (
+    "\n\nflo2-ifc: one call checks for at most FLO2_IFC_SECONDS (30 s by default), the elements nearest the checked one"
+    " first."
+    " A reply with ``complete: false`` says how many of the scope were ``checked``; its ``pass`` is false if a clash"
+    " was already found and null otherwise. Call again with the same arguments and it goes on from there: what was"
+    " made is kept until the model changes. Only ``complete: true`` with ``pass: true`` means nothing clashed."
+)
+
+
+def _clash_in_time(session: Any):
+    """ifcmcp's ifc_clash, its arguments and its reply, within one call's time (clashing.py says why and how)."""
+
+    def ifc_clash(element_id: int, clearance: float = 0.0, tolerance: float = 0.002, scope: str = "storey") -> dict[str, Any]:
+        model = session._require_model()
+        element = model.by_id(element_id)
+        return clashing.clash(model, element, clearance=clearance if clearance and clearance > 0.0 else None, tolerance=tolerance, scope=scope)
+
+    return ifc_clash
+
+
 def _reason_kept(fn):
     """`fn`, raising any failure as a ToolError with its own reason. MCPServer
     passes on a ToolError's text but replaces any other exception with a bare
@@ -455,7 +479,10 @@ def build_server() -> Any:
     watched = _watch_changes(session)
     record = edits.Record()
     server = Server(**recorded.kwargs)
+    served_in_place = {"ifc_clash": _clash_in_time(session)}
     for fn, kwargs in recorded.tools:
+        if fn.__name__ in served_in_place:
+            fn, kwargs = served_in_place[fn.__name__], {**kwargs, "description": (kwargs.get("description") or "") + CLASH_IN_TIME}
         if fn.__name__ not in REPLACED:
             server.tool(**kwargs)(_reason_kept(_recorded(record, session, fn.__name__, fn)))
 
