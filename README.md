@@ -698,6 +698,19 @@ docker run --rm -i --network none --read-only --tmpfs /tmp --user 65534:65534 \
 The image is a two-stage build: the build stage installs the package from its source, and the final image gets only
 the finished environment. Since 0.4.0 every dependency is a PyPI release, so neither stage needs git.
 
+## The helper standard
+
+[What a program may expect of a helper](https://github.com/flo2-connector/modules/blob/main/docs/helper-standard.md),
+version 1, says what any program that calls a helper may rely on: how it is called and names its version, what an
+answer keeps, and what a kept result carries. flo2-ifc 0.13.0 was read against it on 2026-12-27 and differs in two
+points:
+
+- `initialize` answers with the name `ifc-mcp` and an empty version (section 1, point 2). `--version` gives both.
+- `ifc_draw`'s answer names the files it made and their size, and not their sha256 (section 2, point 3).
+
+Its measurements carry what section 3 asks: `cite` holds the model file's sha256, the elements, the unit, the method
+and the versions that measured it.
+
 ## Use it locally
 
 You need [uv](https://docs.astral.sh/uv/). Every dependency is a release on PyPI, and uv's cache makes a second run
